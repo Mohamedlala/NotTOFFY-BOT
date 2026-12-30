@@ -2,17 +2,19 @@ name: Minecraft AFK Bot
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 */6 * * *'
+
+permissions:
+  actions: write
+  contents: read
 
 concurrency:
   group: minecraft-afk-bot
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 358
 
     steps:
       - name: Setup Environment & Download Mods
@@ -37,8 +39,8 @@ jobs:
             fi
           }
 
-          # مدة الجلسة: 5 ساعات و 50 دقيقة (21000 ثانية) ثم يستريح 10 دقائق للدورة التالية
-          TARGET_DURATION=21000
+          # مدة العمل: 5 ساعات و 45 دقيقة (20700 ثانية)
+          TARGET_DURATION=20700
           NOTIFIED=0
 
           while [ $SECONDS -lt $TARGET_DURATION ]; do
@@ -57,7 +59,6 @@ jobs:
             ATTEMPT_START=$SECONDS
             
             while kill -0 $BOT_PID 2>/dev/null; do
-              # الكشف الفوري في نفس لحظة دخول العالم
               if [ $JOINED -eq 0 ] && grep -qiE "Loaded .* advancements|Total time to load game and open world" bot.log; then
                 if ! grep -qiE "Disconnected|Failed to connect|Internal Exception|Timed out|mismatched mod" bot.log; then
                   JOINED=1
@@ -70,7 +71,6 @@ jobs:
                 fi
               fi
 
-              # مراقبة الخروج أو إغلاق السيرفر بعد الدخول
               if [ $JOINED -eq 1 ]; then
                 AFTER_JOIN=$(tail -n +$((JOIN_LINE + 1)) bot.log)
                 if ! ss -tn state established | grep -q ":25565" || echo "$AFTER_JOIN" | grep -qiE "Disconnected|Connection lost|Connection reset|Server closed|Timed out|Internal Exception|Kicked|Lost connection|server went down|offline|shutting down|Stopping the server|Server is restarting|fallback|limbo|Sending you to"; then
@@ -86,8 +86,7 @@ jobs:
                 fi
               fi
 
-              # مهلة 120 ثانية لتحميل المودات ومحاولة الدخول قبل إعادة المحاولة
-              if [ $JOINED -eq 0 ] && [ $((SECONDS - ATTEMPT_START)) -ge 120 ]; then
+              if [ $JOINED -eq 0 ] && [ $((SECONDS - ATTEMPT_START)) -ge 180 ]; then
                 echo "Server offline or still booting! Retrying in 25 seconds..."
                 kill -9 $BOT_PID 2>/dev/null || true
                 pkill -9 -f "xvfb-run|java" 2>/dev/null || true
@@ -112,18 +111,35 @@ jobs:
               sleep 25
             fi
           done
-          echo "5 hours and 50 minutes completed. Resting for 10 minutes until next cycle."
 
-      - name: Notify Status & Force Clean Stop
-        if: always()
+      - name: Rest 10 Minutes & Trigger Next Cycle
+        if: success()
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          killall -9 java Xvfb 2>/dev/null || true
+          
+          if [ -n "$WEBHOOK" ]; then
+            curl -s -H "Content-Type: application/json" -X POST -d '{"content": "خلصت 5 ساعات و 50 دقيقة هشرب شاي و ارجع تاني"}' "$WEBHOOK" || true
+          fi
+
+          echo "Resting for 10 minutes before starting next session..."
+          sleep 600
+
+          WORKFLOW_FILE=$(basename "${{ github.workflow_ref }}" | cut -d'@' -f1)
+          curl -f -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://github.com{{ github.repository }}/actions/workflows/${WORKFLOW_FILE}/dispatches" \
+            -d "{\"ref\":\"${{ github.ref_name }}\"}"
+
+      - name: Notify Failure & Force Clean Stop
+        if: failure() || cancelled()
         env:
           WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
         run: |
           if [ -n "$WEBHOOK" ]; then
-            if [ "${{ job.status }}" == "success" ]; then
-              curl -s -H "Content-Type: application/json" -X POST -d '{"content": "خلصت 5 ساعات و 50 دقيقة هشرب شاي و ارجع تاني"}' "$WEBHOOK" || true
-            else
-              curl -s -H "Content-Type: application/json" -X POST -d '{"content": "الحقققققق!! يسطاااااااااااا🚨🚨 البوت انت وقفته او باظ روح اديه قبلة الحياة <@1255194388225724529>"}' "$WEBHOOK" || true
-            fi
+            curl -s -H "Content-Type: application/json" -X POST -d '{"content": "الحقققققق!! يسطاااااااااااا🚨🚨 البوت انت وقفته او باظ روح اديه قبلة الحياة <@1255194388225724529>"}' "$WEBHOOK" || true
           fi
           killall -9 java Xvfb 2>/dev/null || true
