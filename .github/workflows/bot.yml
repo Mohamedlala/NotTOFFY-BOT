@@ -31,60 +31,80 @@ jobs:
         env:
           WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
         run: |
+          # مدة الجلسة: 5 ساعات و 50 دقيقة (350 دقيقة = 21000 ثانية)
+          # بعدها يخرج ويستريح 10 دقائق حتى تبدأ الدورة المجدولة التالية كل 6 ساعات تلقائياً
+          TARGET_DURATION=21000
+          
           echo "Waking up the server..."
-          timeout 90s xvfb-run -a portablemc start -u Your_Bot_Name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 || true
-          echo "Waiting 20 seconds before connecting..."
-          sleep 20
-          END_TIME=$((SECONDS + 20880))
+          timeout 60s xvfb-run -a portablemc start -u Your_Bot_Name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 || true
+          echo "Waiting 25 seconds before connecting..."
+          sleep 25
+
           NOTIFIED=0
-          while [ $SECONDS -lt $END_TIME ]; do
+          while [ $SECONDS -lt $TARGET_DURATION ]; do
             echo "Attempting to join server..."
             pkill -9 -f "xvfb-run|java" 2>/dev/null || true
             rm -f bot.log
-            timeout $((END_TIME - SECONDS)) xvfb-run -a portablemc start -u Your_Bot_Name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 > bot.log 2>&1 &
+            
+            REMAINING=$((TARGET_DURATION - SECONDS))
+            [ $REMAINING -le 0 ] && break
+
+            timeout $REMAINING xvfb-run -a portablemc start -u Your_Bot_Name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 > bot.log 2>&1 &
             BOT_PID=$!
+            
             JOINED=0
             DISCONNECT_REASON=""
             ATTEMPT_START=$SECONDS
+            
             while kill -0 $BOT_PID 2>/dev/null; do
+              # التحقق من الدخول الفعلي للعالم وتجاوز بروكسي الانتظار
               if [ $JOINED -eq 0 ] && grep -q "Connecting to" bot.log && ss -tn state established | grep -q ":25565"; then
-                sleep 5
-                if ss -tn state established | grep -q ":25565" && ! grep -qiE "Disconnected|Failed to connect|Internal Exception|Timed out" bot.log; then
-                  JOINED=1
-                  JOIN_LINE=$(wc -l < bot.log)
-                  echo "Bot actually joined the world!"
-                  if [ $NOTIFIED -eq 0 ] && [ -n "$WEBHOOK" ]; then
-                    curl -s -H "Content-Type: application/json" -X POST -d '{"content": "البوت اتصل بالسيرفر يسطا و دخل بنجاح✅ <@1255194388225724529>"}' "$WEBHOOK" || true
-                    NOTIFIED=1
+                if grep -qiE "Loaded .* advancements|Narrator|Joined|Preparing spawn|WorldRenderer" bot.log; then
+                  sleep 8
+                  if ss -tn state established | grep -q ":25565" && ! grep -qiE "Disconnected|Failed to connect|Internal Exception|Timed out|mismatched mod|limbo|fallback" bot.log; then
+                    JOINED=1
+                    JOIN_LINE=$(wc -l < bot.log)
+                    echo "Bot actually joined the world!"
+                    if [ $NOTIFIED -eq 0 ] && [ -n "$WEBHOOK" ]; then
+                      curl -s -H "Content-Type: application/json" -X POST -d '{"content": "البوت اتصل بالسيرفر يسطا و دخل بنجاح✅ <@1255194388225724529>"}' "$WEBHOOK" || true
+                      NOTIFIED=1
+                    fi
                   fi
                 fi
               fi
+
+              # مراقبة خروج البوت أو إغلاق السيرفر أو نقله للـ Limbo
               if [ $JOINED -eq 1 ]; then
                 AFTER_JOIN=$(tail -n +$((JOIN_LINE + 1)) bot.log)
-                if ! ss -tn state established | grep -q ":25565" || echo "$AFTER_JOIN" | grep -qiE "Disconnected|Connection lost|Server closed|Timed out|Internal Exception|Kicked|Lost connection|server went down|offline|shutting down|Stopping the server|Server is restarting|fallback|limbo"; then
-                  if echo "$AFTER_JOIN" | grep -qiE "Server closed|Stopping the server|Server is restarting|shutting down|server went down|offline|fallback|limbo|closed"; then
+                if ! ss -tn state established | grep -q ":25565" || echo "$AFTER_JOIN" | grep -qiE "Disconnected|Connection lost|Connection reset|Server closed|Timed out|Internal Exception|Kicked|Lost connection|server went down|offline|shutting down|Stopping the server|Server is restarting|fallback|limbo|Sending you to"; then
+                  if echo "$AFTER_JOIN" | grep -qiE "Server closed|Stopping the server|Server is restarting|shutting down|server went down|offline|fallback|limbo|Sending you to|closed"; then
                     DISCONNECT_REASON="SERVER"
                   else
                     DISCONNECT_REASON="OTHER"
                   fi
                   echo "Detected disconnect! Reason: $DISCONNECT_REASON"
                   kill -9 $BOT_PID 2>/dev/null || true
-                  pkill -9 java 2>/dev/null || true
+                  pkill -9 -f "xvfb-run|java" 2>/dev/null || true
                   break
                 fi
               fi
-              if [ $JOINED -eq 0 ] && [ $((SECONDS - ATTEMPT_START)) -ge 45 ]; then
-                echo "Server offline or still booting! Restarting attempt..."
+
+              # إذا لم يدخل خلال 75 ثانية (السيرفر مغلق أو قيد التشغيل) يغلق المحاولة ليعيدها بعد 25 ثانية
+              if [ $JOINED -eq 0 ] && [ $((SECONDS - ATTEMPT_START)) -ge 75 ]; then
+                echo "Server offline or still booting! Retrying in 25 seconds..."
                 kill -9 $BOT_PID 2>/dev/null || true
-                pkill -9 java 2>/dev/null || true
+                pkill -9 -f "xvfb-run|java" 2>/dev/null || true
                 break
               fi
+
               sleep 5
             done
-            if [ $SECONDS -lt $END_TIME ]; then
+
+            # في حال الخروج أو عدم الدخول، الانتظار 25 ثانية بالضبط ثم المحاولة مجدداً
+            if [ $SECONDS -lt $TARGET_DURATION ]; then
               if [ $JOINED -eq 1 ]; then
                 NOTIFIED=0
-                echo "Bot disconnected! Notifying and retrying in 20 seconds..."
+                echo "Bot disconnected! Notifying and retrying in 25 seconds..."
                 if [ -n "$WEBHOOK" ]; then
                   if [ "$DISCONNECT_REASON" == "SERVER" ]; then
                     curl -s -H "Content-Type: application/json" -X POST -d '{"content": "<@1255194388225724529> يسطاااا!!! ⚠️ الحق البوت خرج بسبب ان السيرفر وقف و بيحاول يرجع يدخل!"}' "$WEBHOOK" || true
@@ -93,12 +113,12 @@ jobs:
                   fi
                 fi
               else
-                echo "Still waiting for server... Retrying in 20 seconds..."
+                echo "Server still closed... Waiting 25 seconds before next attempt..."
               fi
-              sleep 20
+              sleep 25
             fi
           done
-          echo "Session finished cleanly."
+          echo "5 hours and 50 minutes completed. Resting for 10 minutes until next cycle."
 
       - name: Notify Status & Force Clean Stop
         if: always()
@@ -112,4 +132,4 @@ jobs:
               curl -s -H "Content-Type: application/json" -X POST -d '{"content": "الحقققققق!! يسطاااااااااااا🚨🚨 البوت انت وقفته او باظ روح اديه قبلة الحياة <@1255194388225724529>"}' "$WEBHOOK" || true
             fi
           fi
-          killall -9 java Xvfb || true
+          killall -9 java Xvfb 2>/dev/null || true
