@@ -20,7 +20,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y xvfb unzip curl psmisc iproute2
           pip install --upgrade portablemc
           mkdir -p ~/.minecraft/mods
-          curl -f -L --retry 3 --retry-delay 5 -o mods.zip "https://files.catbox.moe/voako5.zip"
+          curl -f -L --retry 3 --retry-delay 5 -o mods.zip "https://catbox.moe"
           unzip -o mods.zip -d ~/.minecraft/mods
           rm -f mods.zip
           if [ -d ~/.minecraft/mods/mods ]; then
@@ -68,7 +68,6 @@ jobs:
                     DISCONNECT_REASON="OTHER"
                   fi
                   echo "Detected disconnect! Reason: $DISCONNECT_REASON"
-                  echo "$AFTER_JOIN" | tail -n 5
                   kill -9 $BOT_PID 2>/dev/null || true
                   pkill -9 java 2>/dev/null || true
                   break
@@ -84,6 +83,7 @@ jobs:
             done
             if [ $SECONDS -lt $END_TIME ]; then
               if [ $JOINED -eq 1 ]; then
+                NOTIFIED=0
                 echo "Bot disconnected! Notifying and retrying in 20 seconds..."
                 if [ -n "$WEBHOOK" ]; then
                   if [ "$DISCONNECT_REASON" == "SERVER" ]; then
