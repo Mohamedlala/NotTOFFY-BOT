@@ -44,6 +44,7 @@ jobs:
             timeout $((END_TIME - SECONDS)) xvfb-run -a portablemc start -u Your_Bot_Name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 > bot.log 2>&1 &
             BOT_PID=$!
             JOINED=0
+            ATTEMPT_START=$SECONDS
             while kill -0 $BOT_PID 2>/dev/null; do
               if [ $JOINED -eq 0 ] && grep -qE "Loaded [0-9]+ advancements|\[CHAT\]|Stopping worker threads" bot.log; then
                 JOINED=1
@@ -52,6 +53,12 @@ jobs:
                   curl -s -H "Content-Type: application/json" -X POST -d '{"content": "البوت اتصل بالسيرفر يسطا و دخل بنجاح✅ <@1255194388225724529>"}' "$WEBHOOK" || true
                   NOTIFIED=1
                 fi
+              fi
+              if [ $JOINED -eq 0 ] && [ $((SECONDS - ATTEMPT_START)) -ge 25 ]; then
+                echo "Timed out waiting in proxy lobby! Restarting attempt..."
+                kill -9 $BOT_PID 2>/dev/null || true
+                pkill -9 java 2>/dev/null || true
+                break
               fi
               sleep 5
             done
