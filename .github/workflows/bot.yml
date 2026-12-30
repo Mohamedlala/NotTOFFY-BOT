@@ -14,13 +14,13 @@ concurrency:
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 358
+    timeout-minutes: 360
 
     steps:
       - name: Setup Environment & Download Mods
         run: |
           sudo apt-get update && sudo apt-get install -y xvfb unzip curl psmisc iproute2
-          pip install --upgrade portablemc
+          pip install --break-system-packages portablemc==5.0.6
           mkdir -p ~/.minecraft/mods
           curl -f -L --retry 3 --retry-delay 5 -o mods.zip "https://files.catbox.moe/voako5.zip"
           unzip -o mods.zip -d ~/.minecraft/mods
@@ -39,13 +39,13 @@ jobs:
             fi
           }
 
-          # مدة العمل: 5 ساعات و 45 دقيقة (20700 ثانية)
-          TARGET_DURATION=20700
+          # مدة العمل: 5 ساعات و 35 دقيقة (20100 ثانية)
+          TARGET_DURATION=20100
           NOTIFIED=0
 
           while [ $SECONDS -lt $TARGET_DURATION ]; do
             echo "Launching bot and connecting to server..."
-            pkill -9 -f "xvfb-run|java" 2>/dev/null || true
+            pkill -9 -f "xvfb-run|Xvfb|java" 2>/dev/null || true
             rm -f bot.log
             
             REMAINING=$((TARGET_DURATION - SECONDS))
@@ -72,7 +72,8 @@ jobs:
               fi
 
               if [ $JOINED -eq 1 ]; then
-                AFTER_JOIN=$(tail -n +$((JOIN_LINE + 1)) bot.log)
+                # نتجاهل شات اللاعبين عشان كلمة زي kicked أو offline ما تفصلش البوت
+                AFTER_JOIN=$(tail -n +$((JOIN_LINE + 1)) bot.log | grep -vE "\[CHAT\] <" || true)
                 if ! ss -tn state established | grep -q ":25565" || echo "$AFTER_JOIN" | grep -qiE "Disconnected|Connection lost|Connection reset|Server closed|Timed out|Internal Exception|Kicked|Lost connection|server went down|offline|shutting down|Stopping the server|Server is restarting|fallback|limbo|Sending you to"; then
                   if echo "$AFTER_JOIN" | grep -qiE "Server closed|Stopping the server|Server is restarting|shutting down|server went down|offline|fallback|limbo|Sending you to|closed"; then
                     DISCONNECT_REASON="SERVER"
@@ -81,7 +82,7 @@ jobs:
                   fi
                   echo "Detected disconnect! Reason: $DISCONNECT_REASON"
                   kill -9 $BOT_PID 2>/dev/null || true
-                  pkill -9 -f "xvfb-run|java" 2>/dev/null || true
+                  pkill -9 -f "xvfb-run|Xvfb|java" 2>/dev/null || true
                   break
                 fi
               fi
@@ -89,7 +90,7 @@ jobs:
               if [ $JOINED -eq 0 ] && [ $((SECONDS - ATTEMPT_START)) -ge 180 ]; then
                 echo "Server offline or still booting! Retrying in 25 seconds..."
                 kill -9 $BOT_PID 2>/dev/null || true
-                pkill -9 -f "xvfb-run|java" 2>/dev/null || true
+                pkill -9 -f "xvfb-run|Xvfb|java" 2>/dev/null || true
                 break
               fi
 
@@ -121,17 +122,19 @@ jobs:
           killall -9 java Xvfb 2>/dev/null || true
           
           if [ -n "$WEBHOOK" ]; then
-            curl -s -H "Content-Type: application/json" -X POST -d '{"content": "خلصت 5 ساعات و 50 دقيقة هشرب شاي و ارجع تاني"}' "$WEBHOOK" || true
+            curl -s -H "Content-Type: application/json" -X POST -d '{"content": "خلصت 5 ساعات و 35 دقيقة هشرب شاي و ارجع تاني"}' "$WEBHOOK" || true
           fi
 
           echo "Resting for 10 minutes before starting next session..."
           sleep 600
 
-          WORKFLOW_FILE=$(basename "${{ github.workflow_ref }}" | cut -d'@' -f1)
+          WORKFLOW_REF="${{ github.workflow_ref }}"
+          WORKFLOW_FILE="${WORKFLOW_REF%@*}"
+          WORKFLOW_FILE="${WORKFLOW_FILE##*/}"
           curl -f -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $GH_TOKEN" \
-            "https://github.com{{ github.repository }}/actions/workflows/${WORKFLOW_FILE}/dispatches" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/${WORKFLOW_FILE}/dispatches" \
             -d "{\"ref\":\"${{ github.ref_name }}\"}"
 
       - name: Notify Failure & Force Clean Stop
