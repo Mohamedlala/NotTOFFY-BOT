@@ -12,12 +12,12 @@ concurrency:
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 355
 
     steps:
       - name: Setup Environment & Download Mods
         run: |
-          sudo apt-get update && sudo apt-get install -y xvfb unzip curl psmisc netcat-openbsd
+          sudo apt-get update && sudo apt-get install -y xvfb unzip curl psmisc
           pip install --upgrade portablemc
           mkdir -p ~/.minecraft/mods
           curl -f -L --retry 3 --retry-delay 5 -o mods.zip "https://files.catbox.moe/25aeax.zip"
@@ -33,28 +33,37 @@ jobs:
         run: |
           echo "Waking up the server..."
           timeout 90s xvfb-run -a portablemc start -u Your_Bot_Name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 || true
-          echo "Waiting 25 seconds before checking..."
+          echo "Waiting 25 seconds before connecting..."
           sleep 25
-          END_TIME=$((SECONDS + 20280))
+          END_TIME=$((SECONDS + 20880))
           NOTIFIED=0
           while [ $SECONDS -lt $END_TIME ]; do
-            if nc -z -w 5 minifa7l.mcsh.gg 25565 2>/dev/null; then
-              echo "Server is online! Connecting bot..."
-              if [ $NOTIFIED -eq 0 ] && [ -n "$WEBHOOK" ]; then
-                curl -s -H "Content-Type: application/json" -X POST -d '{"content": "✅ **البوت دخل سيرفر minifa7l بنجاح وشغال الآن!**"}' "$WEBHOOK" || true
-                NOTIFIED=1
-              fi
-              pkill -f "xvfb-run" || true
-              timeout $((END_TIME - SECONDS)) xvfb-run -a portablemc start -u Your_Bot_Name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 || true
-              if [ $SECONDS -lt $END_TIME ]; then
-                echo "Bot disconnected! Notifying and waiting 25 seconds..."
-                if [ -n "$WEBHOOK" ]; then
-                  curl -s -H "Content-Type: application/json" -X POST -d '{"content": "⚠️ <@1255194388225724529> **البوت خرج من السيرفر فجأة! بيحاول يرجع يدخل تاني...**"}' "$WEBHOOK" || true
+            echo "Attempting to join server..."
+            pkill -f "xvfb-run" || true
+            rm -f bot.log
+            timeout $((END_TIME - SECONDS)) xvfb-run -a portablemc start -u Your_Bot_Name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 > bot.log 2>&1 &
+            BOT_PID=$!
+            JOINED=0
+            while kill -0 $BOT_PID 2>/dev/null; do
+              if [ $JOINED -eq 0 ] && grep -qE "Loaded [0-9]+ advancements|\[CHAT\]|Stopping worker threads" bot.log; then
+                JOINED=1
+                echo "Bot actually joined the world!"
+                if [ $NOTIFIED -eq 0 ] && [ -n "$WEBHOOK" ]; then
+                  curl -s -H "Content-Type: application/json" -X POST -d '{"content": "البوت اتصل بالسيرفر يسطا و دخل بنجاح✅ <@1255194388225724529>"}' "$WEBHOOK" || true
+                  NOTIFIED=1
                 fi
-                sleep 25
               fi
-            else
-              echo "Server is offline! Checking again in 25 seconds..."
+              sleep 5
+            done
+            if [ $SECONDS -lt $END_TIME ]; then
+              if [ $JOINED -eq 1 ]; then
+                echo "Bot was inside and disconnected! Notifying..."
+                if [ -n "$WEBHOOK" ]; then
+                  curl -s -H "Content-Type: application/json" -X POST -d '{"content": "<@1255194388225724529> يسطاااا!!! ⚠️ الحق البوت خرج و بيحاول يرجع يدخل!"}' "$WEBHOOK" || true
+                fi
+              else
+                echo "Server is still offline or starting! Retrying in 25 seconds..."
+              fi
               sleep 25
             fi
           done
@@ -67,9 +76,9 @@ jobs:
         run: |
           if [ -n "$WEBHOOK" ]; then
             if [ "${{ job.status }}" == "success" ]; then
-              curl -s -H "Content-Type: application/json" -X POST -d '{"content": "🔄 **انتهت جلسة الـ 6 ساعات بنجاح، البوت هيريح 10 دقايق ويرجع يشتغل تلقائياً.**"}' "$WEBHOOK" || true
+              curl -s -H "Content-Type: application/json" -X POST -d '{"content": "خلصت 5 ساعات و 50 دقيقة هشرب شاي و ارجع تاني"}' "$WEBHOOK" || true
             else
-              curl -s -H "Content-Type: application/json" -X POST -d '{"content": "🚨 <@1255194388225724529> **تنبيه طارئ: البوت وقف أو باظ! راجع GitHub Actions فوراً.**"}' "$WEBHOOK" || true
+              curl -s -H "Content-Type: application/json" -X POST -d '{"content": "الحقققققق!! يسطاااااااااااا🚨🚨 البوت انت وقفته او باظ روح اديه قبلة الحياة <@1255194388225724529>"}' "$WEBHOOK" || true
             fi
           fi
           killall -9 java Xvfb || true
