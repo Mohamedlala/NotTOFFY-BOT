@@ -28,19 +28,31 @@ jobs:
           fi
 
       - name: Wake Server & Stay AFK
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
         run: |
           echo "Waking up the server..."
           timeout 90s xvfb-run -a portablemc start -u Your_Bot_Name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 || true
           echo "Waiting 25 seconds before checking..."
           sleep 25
           END_TIME=$((SECONDS + 20280))
+          NOTIFIED=0
           while [ $SECONDS -lt $END_TIME ]; do
             if nc -z -w 5 minifa7l.mcsh.gg 25565 2>/dev/null; then
               echo "Server is online! Connecting bot..."
+              if [ $NOTIFIED -eq 0 ] && [ -n "$WEBHOOK" ]; then
+                curl -s -H "Content-Type: application/json" -X POST -d '{"content": "✅ **البوت دخل سيرفر minifa7l بنجاح وشغال الآن!**"}' "$WEBHOOK" || true
+                NOTIFIED=1
+              fi
               pkill -f "xvfb-run" || true
               timeout $((END_TIME - SECONDS)) xvfb-run -a portablemc start -u Your_Bot_Name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 || true
-              echo "Bot disconnected! Waiting 25 seconds..."
-              sleep 25
+              if [ $SECONDS -lt $END_TIME ]; then
+                echo "Bot disconnected! Notifying and waiting 25 seconds..."
+                if [ -n "$WEBHOOK" ]; then
+                  curl -s -H "Content-Type: application/json" -X POST -d '{"content": "⚠️ <@1255194388225724529> **البوت خرج من السيرفر فجأة! بيحاول يرجع يدخل تاني...**"}' "$WEBHOOK" || true
+                fi
+                sleep 25
+              fi
             else
               echo "Server is offline! Checking again in 25 seconds..."
               sleep 25
@@ -48,7 +60,16 @@ jobs:
           done
           echo "Session finished cleanly."
 
-      - name: Force Clean Stop
+      - name: Notify Status & Force Clean Stop
         if: always()
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
         run: |
+          if [ -n "$WEBHOOK" ]; then
+            if [ "${{ job.status }}" == "success" ]; then
+              curl -s -H "Content-Type: application/json" -X POST -d '{"content": "🔄 **انتهت جلسة الـ 6 ساعات بنجاح، البوت هيريح 10 دقايق ويرجع يشتغل تلقائياً.**"}' "$WEBHOOK" || true
+            else
+              curl -s -H "Content-Type: application/json" -X POST -d '{"content": "🚨 <@1255194388225724529> **تنبيه طارئ: البوت وقف أو باظ! راجع GitHub Actions فوراً.**"}' "$WEBHOOK" || true
+            fi
+          fi
           killall -9 java Xvfb || true
