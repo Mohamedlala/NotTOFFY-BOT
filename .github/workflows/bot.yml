@@ -1,4 +1,4 @@
-ame: Minecraft AFK Bot
+name: Minecraft AFK Bot
 
 on:
   workflow_dispatch:
@@ -38,7 +38,7 @@ jobs:
             if nc -z -w 5 minifa7l.mcsh.gg 25565 2>/dev/null; then
               echo "Server is online! Connecting bot..."
               pkill -f "xvfb-run" || true
-              timeout $((END_TIME - SECONDS)) xvfb-run -a portablemc start -u Your_Bot_name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 || true
+              timeout $((END_TIME - SECONDS)) xvfb-run -a portablemc start -u Your_Bot_Name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 || true
               echo "Bot disconnected! Waiting 25 seconds..."
               sleep 25
             else
