@@ -1,0 +1,54 @@
+ame: Minecraft AFK Bot
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 */6 * * *'
+
+concurrency:
+  group: minecraft-afk-bot
+  cancel-in-progress: true
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Setup Environment & Download Mods
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb unzip curl psmisc netcat-openbsd
+          pip install --upgrade portablemc
+          mkdir -p ~/.minecraft/mods
+          curl -f -L --retry 3 --retry-delay 5 -o mods.zip "https://files.catbox.moe/25aeax.zip"
+          unzip -o mods.zip -d ~/.minecraft/mods
+          rm -f mods.zip
+          if [ -d ~/.minecraft/mods/mods ]; then
+            mv ~/.minecraft/mods/mods/* ~/.minecraft/mods/ && rm -rf ~/.minecraft/mods/mods
+          fi
+
+      - name: Wake Server & Stay AFK
+        run: |
+          echo "Waking up the server..."
+          timeout 90s xvfb-run -a portablemc start -u Your_Bot_Name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 || true
+          echo "Waiting 25 seconds before checking..."
+          sleep 25
+          END_TIME=$((SECONDS + 20280))
+          while [ $SECONDS -lt $END_TIME ]; do
+            if nc -z -w 5 minifa7l.mcsh.gg 25565 2>/dev/null; then
+              echo "Server is online! Connecting bot..."
+              pkill -f "xvfb-run" || true
+              timeout $((END_TIME - SECONDS)) xvfb-run -a portablemc start -u Your_Bot_name --join-server minifa7l.mcsh.gg --join-server-port 25565 forge:1.16.5 || true
+              echo "Bot disconnected! Waiting 25 seconds..."
+              sleep 25
+            else
+              echo "Server is offline! Checking again in 25 seconds..."
+              sleep 25
+            fi
+          done
+          echo "Session finished cleanly."
+
+      - name: Force Clean Stop
+        if: always()
+        run: |
+          killall -9 java Xvfb || true
