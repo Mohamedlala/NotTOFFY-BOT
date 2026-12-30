@@ -87,8 +87,16 @@ jobs:
                 fi
               fi
 
+              # لو الاتصال فشل، ما نستناش 3 دقايق
+              if [ $JOINED -eq 0 ] && grep -qiE "Couldn't connect to server|Connection refused" bot.log; then
+                echo "Connection failed! Retrying now..."
+                kill -9 $BOT_PID 2>/dev/null || true
+                pkill -9 -f "xvfb-run|Xvfb|java" 2>/dev/null || true
+                break
+              fi
+
               if [ $JOINED -eq 0 ] && [ $((SECONDS - ATTEMPT_START)) -ge 180 ]; then
-                echo "Server offline or still booting! Retrying in 25 seconds..."
+                echo "Server offline or still booting! Retrying in 5 seconds..."
                 kill -9 $BOT_PID 2>/dev/null || true
                 pkill -9 -f "xvfb-run|Xvfb|java" 2>/dev/null || true
                 break
@@ -100,17 +108,17 @@ jobs:
             if [ $SECONDS -lt $TARGET_DURATION ]; then
               if [ $JOINED -eq 1 ]; then
                 NOTIFIED=0
-                echo "Bot disconnected! Notifying and retrying in 25 seconds..."
+                echo "Bot disconnected! Notifying and retrying in 5 seconds..."
                 if [ "$DISCONNECT_REASON" == "SERVER" ]; then
                   send_discord "<@1255194388225724529> يسطاااا!!! ⚠️ الحق البوت خرج بسبب ان السيرفر وقف و بيحاول يرجع يدخل!"
                 else
                   send_discord "<@1255194388225724529> يسطاااا!!! ⚠️ الحق البوت خرج و بيحاول يرجع يدخل!"
                 fi
               else
-                echo "Server still closed... Waiting 25 seconds before next attempt..."
+                echo "Server still closed... Waiting 5 seconds before next attempt..."
               fi
-          tail -n 50 bot.log || true
-              sleep 25
+              tail -n 50 bot.log || true
+              sleep 5
             fi
           done
 
