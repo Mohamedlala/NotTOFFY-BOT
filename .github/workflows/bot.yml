@@ -20,7 +20,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y xvfb unzip curl psmisc iproute2
           pip install --upgrade portablemc
           mkdir -p ~/.minecraft/mods
-          curl -f -L --retry 3 --retry-delay 5 -o mods.zip "https://files.catbox.moe/grbja7.zip"
+          curl -f -L --retry 3 --retry-delay 5 -o mods.zip "https://files.catbox.moe/voako5.zip"
           unzip -o mods.zip -d ~/.minecraft/mods
           rm -f mods.zip
           if [ -d ~/.minecraft/mods/mods ]; then
