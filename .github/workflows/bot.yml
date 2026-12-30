@@ -109,6 +109,7 @@ jobs:
               else
                 echo "Server still closed... Waiting 25 seconds before next attempt..."
               fi
+          tail -n 50 bot.log || true
               sleep 25
             fi
           done
