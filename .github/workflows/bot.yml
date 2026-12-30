@@ -17,10 +17,10 @@ jobs:
     steps:
       - name: Setup Environment & Download Mods
         run: |
-          sudo apt-get update && sudo apt-get install -y xvfb unzip curl psmisc
+          sudo apt-get update && sudo apt-get install -y xvfb unzip curl psmisc iproute2
           pip install --upgrade portablemc
           mkdir -p ~/.minecraft/mods
-          curl -f -L --retry 3 --retry-delay 5 -o mods.zip "https://files.catbox.moe/25aeax.zip"
+          curl -f -L --retry 3 --retry-delay 5 -o mods.zip "https://files.catbox.moe/grbja7.zip"
           unzip -o mods.zip -d ~/.minecraft/mods
           rm -f mods.zip
           if [ -d ~/.minecraft/mods/mods ]; then
@@ -47,27 +47,27 @@ jobs:
             DISCONNECT_REASON=""
             ATTEMPT_START=$SECONDS
             while kill -0 $BOT_PID 2>/dev/null; do
-              if [ $JOINED -eq 0 ] && grep -qE "Loaded [0-9]+ advancements|\[CHAT\]" bot.log; then
-                JOINED=1
-                JOIN_LINE=$(wc -l < bot.log)
-                echo "Bot actually joined the world!"
-                if [ $NOTIFIED -eq 0 ] && [ -n "$WEBHOOK" ]; then
-                  curl -s -H "Content-Type: application/json" -X POST -d '{"content": "البوت اتصل بالسيرفر يسطا و دخل بنجاح✅ <@1255194388225724529>"}' "$WEBHOOK" || true
-                  NOTIFIED=1
+              if [ $JOINED -eq 0 ] && grep -q "Connecting to" bot.log && ss -tn state established | grep -q ":25565"; then
+                sleep 5
+                if ss -tn state established | grep -q ":25565" && ! grep -qiE "Disconnected|Failed to connect|Internal Exception|Timed out" bot.log; then
+                  JOINED=1
+                  JOIN_LINE=$(wc -l < bot.log)
+                  echo "Bot actually joined the world!"
+                  if [ $NOTIFIED -eq 0 ] && [ -n "$WEBHOOK" ]; then
+                    curl -s -H "Content-Type: application/json" -X POST -d '{"content": "البوت اتصل بالسيرفر يسطا و دخل بنجاح✅ <@1255194388225724529>"}' "$WEBHOOK" || true
+                    NOTIFIED=1
+                  fi
                 fi
               fi
               if [ $JOINED -eq 1 ]; then
                 AFTER_JOIN=$(tail -n +$((JOIN_LINE + 1)) bot.log)
-                if echo "$AFTER_JOIN" | grep -qiE "Server closed|Stopping the server|Server is restarting|Proxy lost connection|server went down|closed|offline|shutting down"; then
-                  DISCONNECT_REASON="SERVER"
-                  echo "Detected server shutdown! Log snippet:"
-                  echo "$AFTER_JOIN" | tail -n 5
-                  kill -9 $BOT_PID 2>/dev/null || true
-                  pkill -9 java 2>/dev/null || true
-                  break
-                elif echo "$AFTER_JOIN" | grep -qiE "Disconnected|Connection lost|Timed out|Internal Exception|Failed to connect|Kicked|Lost connection|left the game"; then
-                  DISCONNECT_REASON="OTHER"
-                  echo "Detected other disconnect! Log snippet:"
+                if ! ss -tn state established | grep -q ":25565" || echo "$AFTER_JOIN" | grep -qiE "Disconnected|Connection lost|Server closed|Timed out|Internal Exception|Kicked|Lost connection|server went down|offline|shutting down|Stopping the server|Server is restarting|fallback|limbo"; then
+                  if echo "$AFTER_JOIN" | grep -qiE "Server closed|Stopping the server|Server is restarting|shutting down|server went down|offline|fallback|limbo|closed"; then
+                    DISCONNECT_REASON="SERVER"
+                  else
+                    DISCONNECT_REASON="OTHER"
+                  fi
+                  echo "Detected disconnect! Reason: $DISCONNECT_REASON"
                   echo "$AFTER_JOIN" | tail -n 5
                   kill -9 $BOT_PID 2>/dev/null || true
                   pkill -9 java 2>/dev/null || true
